@@ -85,6 +85,25 @@ cd mini-agent-infra
 .\run.ps1 -Serve       # 起 FastAPI（SSE + 最小前端，默认 8000）
 ```
 
+手工等价命令（`run.ps1` 只是替你设好这两个环境变量）：
+
+```powershell
+$env:PYTHONPATH = "src"                  # 包没装进 site-packages，靠路径导入
+$env:PYTHONIOENCODING = "utf-8"          # 不设的话中文可能乱码
+.venv\Scripts\python.exe -m agent_infra.demo --offline
+.venv\Scripts\python.exe -m unittest discover -s tests -t .
+```
+
+### 排错
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| `字符串缺少终止符` / `缺少右 }`（只在 `powershell.exe` 下报） | **Windows PowerShell 5.1 会把无 BOM 的 UTF-8 脚本按 GBK 读**，中文变乱码、引号被吞 | `run.ps1` 已保存为 UTF-8 **with BOM**；用编辑器改它时别把 BOM 去掉，或改用 `pwsh` |
+| `No module named 'agent_infra'` | 没设 `PYTHONPATH` | 用 `run.ps1`，或手工 `$env:PYTHONPATH = "src"` |
+| 提问时 `503 缺少 API key` | `.env` 没加载 | 确认 `.env` 在项目根、键名为 `DEEPSEEK_API_KEY` |
+| 中文输出乱码 | 控制台编码 | `$env:PYTHONIOENCODING = "utf-8"` 或 `chcp 65001` |
+| 端口被占用 | 上次服务没关 | `.\run.ps1 -Serve -Port 8123` |
+
 ---
 
 ## M2：Function Calling + 工具注册器

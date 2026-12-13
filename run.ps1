@@ -1,4 +1,11 @@
-<#
+﻿<#
+.NOTES
+    本文件必须保存为 UTF-8 with BOM。
+    原因：Windows PowerShell 5.1（powershell.exe）在没有 BOM 时按系统 ANSI 代码页（简体中文下是 GBK）
+    解析脚本，文件里的中文会被读成乱码，连字符串的结束引号都会被吞掉，报
+    "字符串缺少终止符" / "缺少右 }"。PowerShell 7（pwsh）默认按 UTF-8 读，所以只在 5.1 下复现。
+    如果以后用编辑器改这个文件，请确认它没有把 BOM 去掉。
+
 .SYNOPSIS
     mini-agent-infra 一键运行脚本。
 
