@@ -1,0 +1,33 @@
+{"query":"四道刹车分别是什么","expect_source":"agent-infra-faq.md","expect_contains":"max_steps"}
+{"query":"stop_reason 有哪些取值","expect_source":"agent-infra-faq.md","expect_contains":"max_steps"}
+{"query":"工具返回值截断多少个字符","expect_source":"agent-infra-faq.md","expect_contains":"4000"}
+{"query":"trace 记录了哪些事件","expect_source":"agent-infra-faq.md","expect_contains":"tool_end"}
+{"query":"单个工具超时会不会终止整轮","expect_source":"agent-infra-faq.md","expect_contains":"观察结果"}
+{"query":"为什么同步库要用 to_thread","expect_source":"agent-infra-faq.md","expect_contains":"事件循环"}
+{"query":"文档切块大小和重叠","expect_source":"rag-notes.md","expect_contains":"400"}
+{"query":"为什么用 RRF 而不是分数相加","expect_source":"rag-notes.md","expect_contains":"量纲"}
+{"query":"中文分词为什么按两字切","expect_source":"rag-notes.md","expect_contains":"bigram"}
+{"query":"Recall@4 是什么意思","expect_source":"rag-notes.md","expect_contains":"前 4 条"}
+{"query":"为什么切块要带元数据","expect_source":"rag-notes.md","expect_contains":"元数据"}
+{"query":"MCP 会话生命周期的问题","expect_source":"mcp-notes.md","expect_contains":"生命周期"}
+{"query":"inputSchema 与 pydantic 的区别","expect_source":"mcp-notes.md","expect_contains":"inputSchema"}
+{"query":"MCP 用 stdio 传输的流程","expect_source":"mcp-notes.md","expect_contains":"list_tools"}
+{"query":"余弦相似度的取值范围","expect_source":"vector-db-notes.md","expect_contains":"余弦"}
+{"query":"HNSW 索引的代价是什么","expect_source":"vector-db-notes.md","expect_contains":"召回率"}
+{"query":"换了 embedding 模型旧索引还能用吗","expect_source":"vector-db-notes.md","expect_contains":"重建"}
+{"query":"稠密向量和稀疏向量有什么区别","expect_source":"vector-db-notes.md","expect_contains":"稀疏"}
+{"query":"工具描述应该写它是什么还是什么时候用","expect_source":"prompt-notes.md","expect_contains":"什么时候用"}
+{"query":"few-shot 示例和工具签名不一致会怎样","expect_source":"prompt-notes.md","expect_contains":"schema"}
+{"query":"怎么减少无效步数","expect_source":"prompt-notes.md","expect_contains":"重复"}
+{"query":"uvicorn 多 worker 下内存缓存怎么办","expect_source":"deploy-notes.md","expect_contains":"进程"}
+{"query":"流式输出的超时为什么要做双层","expect_source":"deploy-notes.md","expect_contains":"断开"}
+{"query":"怎么限制并发避免被限流","expect_source":"deploy-notes.md","expect_contains":"信号量"}
+{"query":"日志里为什么要带 trace_id","expect_source":"deploy-notes.md","expect_contains":"trace_id"}
+{"query":"检索器打分尺度不一样怎么合并","expect_source":"rag-notes.md","expect_contains":"量纲","type":"paraphrase"}
+{"query":"长文章切开时怎么避免一句话被截断","expect_source":"rag-notes.md","expect_contains":"重叠","type":"paraphrase"}
+{"query":"中文没有空格该怎么切词","expect_source":"rag-notes.md","expect_contains":"bigram","type":"paraphrase"}
+{"query":"接外部工具进程时对象会不会失效","expect_source":"mcp-notes.md","expect_contains":"生命周期","type":"paraphrase"}
+{"query":"外部工具的参数说明长什么样","expect_source":"mcp-notes.md","expect_contains":"inputSchema","type":"paraphrase"}
+{"query":"线上请求量大了怎么不被打回","expect_source":"deploy-notes.md","expect_contains":"信号量","type":"paraphrase"}
+{"query":"怎么知道一次对话每一步花了多久","expect_source":"agent-infra-faq.md","expect_contains":"耗时","type":"paraphrase"}
+{"query":"换了模型之后搜出来全是垃圾","expect_source":"vector-db-notes.md","expect_contains":"重建","type":"paraphrase"}

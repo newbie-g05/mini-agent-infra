@@ -1,0 +1,520 @@
+{
+ "model": "deepseek-chat",
+ "started_at": "2026-12-14T00:28:48",
+ "duration_s": 41.48,
+ "metrics": {
+  "n": 20,
+  "tool_accuracy": 1.0,
+  "answer_accuracy": 1.0,
+  "pass_rate": 1.0,
+  "avg_steps": 2.0,
+  "p95_latency_ms": 3659.7,
+  "avg_latency_ms": 2072.7,
+  "avg_tokens": 2757.8,
+  "total_tokens": 55156,
+  "stop_reasons": {
+   "final": 20
+  },
+  "over_call": 0,
+  "under_call": 0
+ },
+ "by_tag": {
+  "count": {
+   "n": 1,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  },
+  "doc": {
+   "n": 10,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  },
+  "math": {
+   "n": 3,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  },
+  "mcp": {
+   "n": 2,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  },
+  "multi": {
+   "n": 1,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  },
+  "network": {
+   "n": 3,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  },
+  "no_tool": {
+   "n": 3,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  },
+  "rag": {
+   "n": 3,
+   "pass_rate": 1.0,
+   "tool_accuracy": 1.0
+  }
+ },
+ "cases": [
+  {
+   "id": "d01",
+   "input": "这个运行时有哪些刹车机制？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "max_steps"
+   ],
+   "tags": [
+    "doc"
+   ],
+   "called_tools": [
+    "search_docs",
+    "search_docs"
+   ],
+   "final": "运行时用四道独立的刹车防止失控，缺一不可 [2]：\n\n1. **`max_steps`**：最多几轮“思考-调用”，默认 8，防止模型反复调用同一个工具。\n2. **`run_timeout_s`**：整轮总超时，默认 90 秒，防止网络挂住或工具假死。\n3. **`tool_timeout_s`**：单个工具超时，默认 15 秒；超时不会终止整轮，而是变成一条观察结果。\n4. **`token_budget`**：整轮 token 预算，默认 60000，防止成本失控。\n\n此外还支持**外部取消**：传入 `cancel` 事件后，循环会在下一步开始前退出 [2]。\n\n每轮结束都会给出显式的 `stop_reason`，共六种：`final`、`max_steps`、`timeout`、`budget`、`cancel`、`error` [1]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 2445,
+   "tokens": 3613,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d02",
+   "input": "stop_reason 有哪几种取值？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "timeout"
+   ],
+   "tags": [
+    "doc"
+   ],
+   "called_tools": [
+    "search_docs"
+   ],
+   "final": "stop_reason 共有六种取值 [1]：\n\n- `final`：模型给出最终答案，正常结束\n- `max_steps`：达到步数上限，通常说明任务过于复杂或工具描述不清\n- `timeout`：整轮超时\n- `budget`：token 预算耗尽\n- `cancel`：被外部取消\n- `error`：发生意外异常\n\n显式建模停止原因的价值在于：可以统计“有多少比例的运行是被 max_steps 截断的”，这个比例直接反映提示词和工具描述的质量 [1]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 1528,
+   "tokens": 2587,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d03",
+   "input": "为什么检索结果要用 RRF 融合，而不是把两个分数直接相加？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "量纲"
+   ],
+   "tags": [
+    "doc",
+    "rag"
+   ],
+   "called_tools": [
+    "search_docs",
+    "search_docs"
+   ],
+   "final": "核心原因是**两种检索器的分数量纲不同，不能直接相加**：BM25 的分数可以到十几，而余弦相似度只在 0 到 1 之间（甚至 -1 到 1）[1][2]。直接相加会让 BM25 的分数占绝对优势，TF-IDF 那一路的排序几乎不起作用，融合就失去意义了。\n\nRRF（倒数排名融合）绕开了这个问题：它只看名次、不看分数，每个检索器按 `1 / (k + 名次)` 贡献分数，平滑常数 k 取 60。因为只依赖排名，它天然不受量纲影响，这也是业界默认做法 [1]。\n\n顺带一提，本项目正是两个检索器各自排序后用 RRF 融合再取前 k 条 [3]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 2207,
+   "tokens": 3493,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d04",
+   "input": "文档切块的大小和重叠分别是多少？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "重叠"
+   ],
+   "tags": [
+    "doc",
+    "rag"
+   ],
+   "called_tools": [
+    "search_docs"
+   ],
+   "final": "切块规则是：先按 Markdown 标题分块，再按段落打包，**每块上限 400 字符，相邻块重叠 80 字符** [1]。\n\n重叠的作用是救回被切断的语义：如果一句话正好跨在两个块的边界上，80 字符的重叠能让至少一个块包含完整语义 [2]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 1641,
+   "tokens": 2763,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d05",
+   "input": "接 MCP 时最容易踩的坑是什么？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "生命周期"
+   ],
+   "tags": [
+    "doc",
+    "mcp"
+   ],
+   "called_tools": [
+    "search_docs",
+    "search_docs"
+   ],
+   "final": "文档里明确点出的最大坑是**会话生命周期**：\n\n- `ClientSession` 一般写在 `async with` 里，代码块一退出会话就失效。如果这时才把工具注册进注册表，拿到的是死引用，调用时报“会话已关闭”[4]。\n- 两种解法：把 `async with` 提升到进程生命周期让连接长期存活；或每次调用时重连（第一版推荐后者，简单但慢）[4]。\n\n另外两个容易忽略的点：\n\n- **参数描述格式不同**：MCP 工具用 JSON Schema，本地工具用 pydantic 模型，注册表要留 `add_raw` 口子接收原始 JSON Schema，并给每个工具记 `source`（builtin/mcp）便于 trace 区分[3]。\n- **阻塞事件循环**：全链路是 async，MCP 客户端依赖事件循环；同步库（如 requests）必须用 `asyncio.to_thread` 丢线程池，否则并发能力被拖死[4]。\n\n基本流程是：启动子进程 → `initialize` 握手 → `list_tools` 拿清单 → `call_tool` 调用 → 关闭会话[1]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 2993,
+   "tokens": 3655,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d06",
+   "input": "MCP 客户端接入一个 server 的基本流程是什么？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "list_tools"
+   ],
+   "tags": [
+    "doc",
+    "mcp"
+   ],
+   "called_tools": [
+    "search_docs"
+   ],
+   "final": "MCP 客户端接入一个 server 的基本流程如下（以最常见的 stdio 传输为例）[1]：\n\n1. **启动子进程、建立会话**：客户端启动 server 子进程，通过标准输入输出收发消息。\n2. **握手**：调用 `initialize` 完成初始化握手。\n3. **获取工具清单**：调用 `list_tools`，拿到每个工具的名字、描述和 `inputSchema`。\n4. **调用工具**：需要时调用 `call_tool`，传入工具名和参数。\n5. **关闭**：结束会话并关闭子进程。\n\n这样设计的价值在于工具可以外部插拔：换一个 server 就换一套工具，宿主程序不用改代码 [2]。另外，如果客户端运行在异步运行时里，接入时要注意保持全链路 async，避免阻塞事件循环 [3]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 2281,
+   "tokens": 2824,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d07",
+   "input": "运行时对工具返回的超长内容会怎么处理？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "截断"
+   ],
+   "tags": [
+    "doc"
+   ],
+   "called_tools": [
+    "search_docs",
+    "search_docs"
+   ],
+   "final": "运行时对工具返回值的处理规则是：\n\n- **一律转成字符串**：不管工具原本返回什么类型，都先序列化成字符串再喂回模型 [1]。\n- **超过 4000 字符会被截断**：目的是避免一次抓取网页就把上下文塞满 [1]。\n- 截断后的长度会记录在 trace 里：`tool_end` 事件包含输出长度，方便事后排查 [3]。\n\n另外，工具执行本身不会抛异常，报错也会变成 `Error: 类型: 信息` 的字符串返回给模型 [1]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 2068,
+   "tokens": 3387,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d08",
+   "input": "trace 里记录了哪些事件类型？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "llm_call"
+   ],
+   "tags": [
+    "doc"
+   ],
+   "called_tools": [
+    "search_docs"
+   ],
+   "final": "trace 记录的事件类型共有五种 [1]：\n\n- **run_start**：一轮运行开始\n- **llm_call**：记录提示词与补全的 token 数、延迟\n- **tool_start**：记录工具名和参数\n- **tool_end**：记录是否成功、耗时、输出长度\n- **run_end**：一轮运行结束\n\n每个事件都带时间戳，整轮运行会写成一个 JSONL 文件，路径为 `traces/<run_id>.jsonl` [1]。另外，工具事件里还会带 `source` 字段（builtin 或 mcp），便于在 trace 中区分工具来源 [2]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 1589,
+   "tokens": 2788,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d09",
+   "input": "为什么同步的 requests 调用要用 to_thread 包一层？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "事件循环"
+   ],
+   "tags": [
+    "doc"
+   ],
+   "called_tools": [
+    "search_docs",
+    "search_docs"
+   ],
+   "final": "因为整个运行时是全链路异步的：运行时、工具、模型调用都是 async，后面还要接 MCP 客户端和 SSE 流式输出，这些都依赖事件循环 [1]。\n\n而 `requests` 是同步阻塞库，直接在协程里调用会卡住事件循环，把整个服务的并发能力拖死。所以必须用 `asyncio.to_thread` 把它丢到线程池里执行，让事件循环能继续处理其他任务 [1]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 1626,
+   "tokens": 3278,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "d10",
+   "input": "BM25 和 TF-IDF 为什么要同时用？",
+   "expect_tool": "search_docs",
+   "expect_contains": [
+    "互补"
+   ],
+   "tags": [
+    "doc",
+    "rag"
+   ],
+   "called_tools": [
+    "search_docs",
+    "search_docs"
+   ],
+   "final": "两者是互补关系，不是替代关系，所以本项目在建立索引时同时建立 BM25 统计和 TF-IDF 向量 [2]。\n\n- **BM25**：稀疏检索的默认最优解，同时考虑词频、逆文档频率和文档长度惩罚。关键词命中时非常准，但换个说法就可能完全检索不到 [1]。\n- **TF-IDF 余弦**：用另一套加权方式，能召回一些 BM25 漏掉的块 [1]。\n\n因此，两个检索器各自排序，再用 RRF 融合，返回前 k 条 [2]。这里不能直接把分数相加：BM25 分数可以到十几，余弦相似度只在 0 到 1 之间，量纲不同，直接相加会让 BM25 一家独大 [3]。RRF 只看名次不看分数，每个检索器贡献 `1/(k+名次)`，k 取 60，天然免疫量纲问题 [3]。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 2769,
+   "tokens": 3824,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "m01",
+   "input": "计算 sqrt(144)+cos(pi) 的值。",
+   "expect_tool": "calculate",
+   "expect_contains": [
+    "11"
+   ],
+   "tags": [
+    "math"
+   ],
+   "called_tools": [
+    "calculate"
+   ],
+   "final": "sqrt(144) + cos(π) = 12 + (−1) = **11**",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 1499,
+   "tokens": 2235,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "m02",
+   "input": "帮我算一下 (23*7+5)/2。",
+   "expect_tool": "calculate",
+   "expect_contains": [
+    "83"
+   ],
+   "tags": [
+    "math"
+   ],
+   "called_tools": [
+    "calculate"
+   ],
+   "final": "(23×7+5)/2 = 83",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 1850,
+   "tokens": 2228,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "m03",
+   "input": "计算 log(exp(3)) 的值。",
+   "expect_tool": "calculate",
+   "expect_contains": [
+    "3"
+   ],
+   "tags": [
+    "math"
+   ],
+   "called_tools": [
+    "calculate"
+   ],
+   "final": "log(exp(3)) = 3",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 2135,
+   "tokens": 2218,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "w01",
+   "input": "北京现在天气怎么样？只要温度。",
+   "expect_tool": "city2latlon",
+   "expect_contains": [],
+   "tags": [
+    "network"
+   ],
+   "called_tools": [
+    "city2latlon",
+    "get_weather"
+   ],
+   "final": "北京现在气温 -3.1°C。",
+   "stop_reason": "final",
+   "steps": 3,
+   "latency_ms": 3100,
+   "tokens": 3549,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "w02",
+   "input": "查一下哈尔滨今天冷不冷。",
+   "expect_tool": "city2latlon",
+   "expect_contains": [],
+   "tags": [
+    "network"
+   ],
+   "called_tools": [
+    "city2latlon",
+    "get_weather"
+   ],
+   "final": "哈尔滨现在 -16℃，风不大（约 2.2 m/s），但气温很低，出门要穿厚羽绒服、戴帽子和手套，注意保暖。",
+   "stop_reason": "final",
+   "steps": 3,
+   "latency_ms": 3649,
+   "tokens": 3563,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "n01",
+   "input": "你好",
+   "expect_tool": null,
+   "expect_contains": [],
+   "tags": [
+    "no_tool"
+   ],
+   "called_tools": [],
+   "final": "你好！有什么可以帮你的吗？",
+   "stop_reason": "final",
+   "steps": 1,
+   "latency_ms": 679,
+   "tokens": 1056,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "n02",
+   "input": "谢谢，再见。",
+   "expect_tool": null,
+   "expect_contains": [],
+   "tags": [
+    "no_tool"
+   ],
+   "called_tools": [],
+   "final": "不客气，再见！有需要随时来找我。",
+   "stop_reason": "final",
+   "steps": 1,
+   "latency_ms": 517,
+   "tokens": 1062,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "n03",
+   "input": "用一句话介绍一下你自己。",
+   "expect_tool": null,
+   "expect_contains": [],
+   "tags": [
+    "no_tool"
+   ],
+   "called_tools": [],
+   "final": "我是你的助手，可以查项目文档、算数学题、查天气和统计文本，有需要随时说。",
+   "stop_reason": "final",
+   "steps": 1,
+   "latency_ms": 1114,
+   "tokens": 1076,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "x01",
+   "input": "统计这句话有几个词：今天 天气 真 不错。",
+   "expect_tool": "word_count",
+   "expect_contains": [],
+   "tags": [
+    "count"
+   ],
+   "called_tools": [
+    "word_count"
+   ],
+   "final": "这句话共 4 个词：今天、天气、真、不错。含标点共 11 个字符，不含空格 8 个字符。",
+   "stop_reason": "final",
+   "steps": 2,
+   "latency_ms": 1902,
+   "tokens": 2360,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  },
+  {
+   "id": "x02",
+   "input": "北京天气如何？如果气温低于 10 度，提醒我带外套。",
+   "expect_tool": "city2latlon",
+   "expect_contains": [],
+   "tags": [
+    "network",
+    "multi"
+   ],
+   "called_tools": [
+    "city2latlon",
+    "get_weather"
+   ],
+   "final": "北京当前气温 **-3.1℃**，风速约 4.1 m/s。\n\n气温远低于 10℃，出门记得带外套，注意保暖。",
+   "stop_reason": "final",
+   "steps": 3,
+   "latency_ms": 3862,
+   "tokens": 3597,
+   "tool_ok": true,
+   "answer_ok": true,
+   "passed": true,
+   "reason": "ok"
+  }
+ ]
+}

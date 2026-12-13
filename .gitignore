@@ -1,0 +1,8 @@
+.venv/
+.env
+.idea/
+traces/
+index/
+eval/traces/
+__pycache__/
+*.pyc

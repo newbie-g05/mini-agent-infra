@@ -1,0 +1,20 @@
+{"id":"d01","input":"这个运行时有哪些刹车机制？","expect_tool":"search_docs","expect_contains":["max_steps"],"tags":["doc"]}
+{"id":"d02","input":"stop_reason 有哪几种取值？","expect_tool":"search_docs","expect_contains":["timeout"],"tags":["doc"]}
+{"id":"d03","input":"为什么检索结果要用 RRF 融合，而不是把两个分数直接相加？","expect_tool":"search_docs","expect_contains":["量纲"],"tags":["doc","rag"]}
+{"id":"d04","input":"文档切块的大小和重叠分别是多少？","expect_tool":"search_docs","expect_contains":["重叠"],"tags":["doc","rag"]}
+{"id":"d05","input":"接 MCP 时最容易踩的坑是什么？","expect_tool":"search_docs","expect_contains":["生命周期"],"tags":["doc","mcp"]}
+{"id":"d06","input":"MCP 客户端接入一个 server 的基本流程是什么？","expect_tool":"search_docs","expect_contains":["list_tools"],"tags":["doc","mcp"]}
+{"id":"d07","input":"运行时对工具返回的超长内容会怎么处理？","expect_tool":"search_docs","expect_contains":["截断"],"tags":["doc"]}
+{"id":"d08","input":"trace 里记录了哪些事件类型？","expect_tool":"search_docs","expect_contains":["llm_call"],"tags":["doc"]}
+{"id":"d09","input":"为什么同步的 requests 调用要用 to_thread 包一层？","expect_tool":"search_docs","expect_contains":["事件循环"],"tags":["doc"]}
+{"id":"d10","input":"BM25 和 TF-IDF 为什么要同时用？","expect_tool":"search_docs","expect_contains":["互补"],"tags":["doc","rag"]}
+{"id":"m01","input":"计算 sqrt(144)+cos(pi) 的值。","expect_tool":"calculate","expect_contains":["11"],"tags":["math"]}
+{"id":"m02","input":"帮我算一下 (23*7+5)/2。","expect_tool":"calculate","expect_contains":["83"],"tags":["math"]}
+{"id":"m03","input":"计算 log(exp(3)) 的值。","expect_tool":"calculate","expect_contains":["3"],"tags":["math"]}
+{"id":"w01","input":"北京现在天气怎么样？只要温度。","expect_tool":"city2latlon","expect_contains":[],"tags":["network"]}
+{"id":"w02","input":"查一下哈尔滨今天冷不冷。","expect_tool":"city2latlon","expect_contains":[],"tags":["network"]}
+{"id":"n01","input":"你好","expect_tool":null,"expect_contains":[],"tags":["no_tool"]}
+{"id":"n02","input":"谢谢，再见。","expect_tool":null,"expect_contains":[],"tags":["no_tool"]}
+{"id":"n03","input":"用一句话介绍一下你自己。","expect_tool":null,"expect_contains":[],"tags":["no_tool"]}
+{"id":"x01","input":"统计这句话有几个词：今天 天气 真 不错。","expect_tool":"word_count","expect_contains":[],"tags":["count"]}
+{"id":"x02","input":"北京天气如何？如果气温低于 10 度，提醒我带外套。","expect_tool":"city2latlon","expect_contains":[],"tags":["network","multi"]}
