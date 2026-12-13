@@ -111,6 +111,10 @@ class Registry:
             })
         return out
 
+    def remove(self, name: str) -> None:
+        """移除工具。M5 里 on_conflict="override" 用它覆盖本地同名工具。"""
+        self._tools.pop(name, None)
+
     # ---------------- 执行 ----------------
 
     async def call(self, call: ToolCall) -> ToolResult:
