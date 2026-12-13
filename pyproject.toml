@@ -1,11 +1,25 @@
 [project]
-name = "infra"
+name = "mini-agent-infra"
 version = "0.1.0"
+description = "从零手写的 LLM Agent 运行时：四道刹车、工具注册、RAG 即工具、20 条评测集（不依赖 LangChain）"
+readme = "README.md"
 requires-python = ">=3.12"
+keywords = ["llm", "agent", "agent-framework", "rag", "function-calling", "mcp", "evaluation"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
+    "fastapi>=0.168.0",
+    "mcp>=2.3.0",
     "openai>=3.46.0",
     "pydantic>=2.14.3",
     "python-dotenv>=1.2.4",
     "requests>=2.34.2",
-    "sympy>=1.14.0",
+    "uvicorn>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
 ]
