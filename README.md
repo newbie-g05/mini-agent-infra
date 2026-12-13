@@ -1,4 +1,4 @@
-# Infra —— 最小可用的 AI Agent Infra
+# mini-agent-infra —— 最小可用的 AI Agent Infra
 
 从零手写的 Agent 运行时，不依赖 LangChain / LangGraph 等框架。
 目标不是"能聊天"，而是**能控制、能观测、能评测**：有刹车、有停止原因、有 trace、有固定评测集。
@@ -12,10 +12,11 @@
 | **M3** | Runtime 抽象 + 四道刹车 + trace | ✅ 完成，离线可验证 |
 | **M4** | RAG 以工具形态接入（切块 / BM25+TF-IDF / RRF / 引用 / Recall@k） | ✅ 完成，有量化评估 |
 | **M7** | 评测框架（20 条用例 + 9 个指标 + 报表 + 阈值门禁） | ✅ 完成，通过率 100% |
-| M5 | MCP 工具进程外接入 | ⬜ `registry.add_raw()` 已预留 |
-| M6 | FastAPI + SSE 服务化 | ⬜ |
+| M5 | MCP 工具进程外接入（自写 server + 动态发现 + 热拔插） | ✅ 完成，真实 stdio 往返可测 |
+| M6 | FastAPI + SSE 服务化（流式状态、断连即停、Run 存储） | ✅ 完成，106 个单测 |
+| M8 | 加分项：多步规划 / 反思重试 / 沙箱执行 | ⬜ |
 
-单测：**85 个，全部离线**（网络请求已打桩，不依赖 API key）。
+单测：**106 个，全部离线**（网络请求已打桩、MCP 用真实 stdio 子进程，不依赖 API key）。
 
 ## 目录结构
 
@@ -46,6 +47,13 @@ Infra/
 │  │  ├─ index.py              # BM25 + TF-IDF + RRF，可存盘
 │  │  ├─ loader.py             # 读 .md/.txt（可选 .pdf）
 │  │  └─ cli.py                # ingest / query / recall
+│  ├─ mcp/
+│  │  ├─ server.py             # mcp 2.x MCPServer：file_list / file_read / system_time（沙箱）
+│  │  └─ client.py             # 动态发现 + add_raw 注册；后台任务持有连接
+│  ├─ api/
+│  │  ├─ app.py                # FastAPI：/runs、/runs/stream(SSE)、/runs/{id}、/health
+│  │  ├─ store.py              # 进程内 Run 存储（LRU）
+│  │  └─ static/index.html     # 80 行最小前端（演示流式效果）
 │  ├─ eval/
 │  │  ├─ metrics.py            # 用例、判分、指标、报表
 │  │  └─ runner.py             # 跑评测集，出报表，卡阈值
@@ -55,23 +63,26 @@ Infra/
 │  │  ├─ text.py               # word_count
 │  │  └─ rag.py                # search_docs：把 RAG 注册成工具
 │  └─ main.py                  # M1 历史文件
-├─ tests/                      # 85 个单测
+├─ tests/                      # 106 个单测（含 MCP 真实 stdio 往返）
+├─ sandbox/                    # MCP server 唯一可访问的目录（越界会被拒绝）
 └─ traces/                     # 每次 Run 一个 JSONL
 ```
 
 ## 快速开始
 
 ```powershell
-cd B:\my_project\Infra
+cd mini-agent-infra
 
 .\run.ps1 -Offline     # 不联网验证四道刹车（7 项断言）
-.\run.ps1 -Test        # 85 个单测
+.\run.ps1 -Test        # 106 个单测
 .\run.ps1              # 联网跑 3 个真实问题
 .\run.ps1 -Ask "为什么检索结果要用 RRF 融合？"
 
 .\run.ps1 -Ingest      # 重建知识库索引
 .\run.ps1 -Recall      # 检索质量：Recall@k（混合 vs 纯 BM25）
 .\run.ps1 -Eval        # 跑 20 条评测集，出报表
+.\run.ps1 -Mcp         # 接入 MCP server 的工具再提问
+.\run.ps1 -Serve       # 起 FastAPI（SSE + 最小前端，默认 8000）
 ```
 
 ---
@@ -158,6 +169,80 @@ cd B:\my_project\Infra
 
 结论：boost=1 既救回了漏检，又没有牺牲改写@1；boost=2 会让标题过度主导、压制正文命中。
 
+## M5：MCP —— 让工具「进程外可插拔」
+
+前四个阶段里，工具都长在自己的代码里。MCP 把它们挪到独立进程，通过标准协议被发现和调用，
+换一套 server 就换一套工具，宿主一行代码不改。
+
+**实现**（用 mcp 2.x；注意 `FastMCP` 已改名为 `MCPServer`）：
+
+| 环节 | 做法 |
+|---|---|
+| server | `MCPServer` + `@server.tool()`，stdio 传输，暴露 `file_list` / `file_read` / `system_time` |
+| 沙箱 | 文件工具限制在 `./sandbox`：拒绝绝对路径 + 解析后校验仍在沙箱内（挡 `../` 与符号链接） |
+| client | `list_tools()` → 逐个 `registry.add_raw(schema=input_schema, source="mcp")` |
+| 冲突策略 | `on_conflict="skip"`（默认，保留本地）/ `"override"`（用 MCP 覆盖） |
+| 降级 | server 起不来时 `start()` 抛错但宿主继续可用；工具不可用时只是一条 `Error` 观察结果 |
+
+**三个踩过的坑（都在代码注释里留了说明）**
+
+1. **会话生命周期**：`stdio_client` / `ClientSession` 必须在**同一个 task** 里进出。
+   FastAPI 的 startup/shutdown 是两个不同 task，单测的 setUp/tearDown 也是 ——
+   用 `AsyncExitStack` 存连接会报 `Attempted to exit cancel scope in a different task`。
+   解法：起一个**后台任务独占连接**，它在自己内部 `async with` 并把工具注册完，
+   然后 `await stop_event.wait()`；`aclose()` 只负责触发事件。
+2. **错误信息被吞**：服务端抛普通异常时，客户端只能拿到 `"Error executing tool xxx"`，
+   真实原因留在 server 的 stderr 里。必须抛 `ToolError`，它的消息会被带进
+   `CallToolResult(isError=True)`。
+3. **schema 形态不同**：MCP 给的是 JSON Schema（`input_schema`），本地工具用 pydantic，
+   所以走 `add_raw()` 而不是 `@registry.tool`。
+
+**实测**（真实模型 + 真实 server 子进程）：
+
+```
+[mcp] 动态发现并注册：注册 3 个: ['file_list', 'file_read', 'system_time']
+Q: 看一下 sandbox 目录里有哪些文件，再告诉我现在几点
+[step 0] 539ms   OK file_list -> README.txt (file 321B)   OK system_time -> 2026-12-14T01:33:46
+[step 1] 661ms   FINAL: sandbox 里只有一个文件 README.txt（321 字节），当前时间 2026-12-14 01:33:46
+stop_reason=final | steps=2 | tokens=2704 | latency=1283ms
+```
+
+模型在**一步之内并行调用了两个 MCP 工具**，这正是 M2 的并行调用能力在外部工具上的复用。
+
+## M6：FastAPI + SSE 服务化
+
+| 接口 | 作用 |
+|---|---|
+| `GET /` | 80 行最小前端：输入问题 → 实时看到每步工具调用与耗时 |
+| `GET /health` | 状态、模型名、已注册工具清单、已存 run 数 |
+| `POST /runs` | 同步跑一轮，返回完整结果（每步工具、token、停止原因） |
+| `POST /runs/stream` | **SSE 流式**：run_start → llm_call → tool_start/tool_end → run_end → result |
+| `GET /runs/{id}` | 按 id 取回结果（刷新页面还能查） |
+| `GET /runs` | 最近若干次运行摘要 |
+
+两个刻意的工程细节：
+
+- **断连即停**：生成器在 `finally` 里 set 取消事件，运行时在下一步开始前退出。
+  只靠服务端总超时是不够的——用户早就关了页面，服务端还在烧 token。
+- **一套事件源**：`run()` 和 `stream()` 共用同一个执行体与事件产出点，
+  tracer 落盘和 SSE 推送**不可能出现两套不一致的逻辑**。
+
+**实测**（真实模型，`uvicorn` 起服务后 curl）：
+
+```
+POST /runs/stream  200  text/event-stream
+  run_start
+  llm_call    step=0 tools=['word_count'] tok=1146
+  tool_start
+  tool_end    word_count ok=True 0ms
+  llm_call    step=1 tools=[] tok=1254
+  run_end     stop=final tokens=2400
+  result      final='这句话共 3 个词：今天、天气、很好…'
+  [DONE]
+GET /runs/{id}  200  stop_reason=final steps=2
+GET /runs/不存在  404
+```
+
 ## M7：评测框架
 
 ### 为什么值得做
@@ -210,7 +295,13 @@ cd B:\my_project\Infra
 - [x] RAG 以工具形态接入，回答带 `[1]` 引用编号
 - [x] 检索质量有 Recall@k 数字，并区分"字面命中"与"同义改写"
 - [x] 20 条端到端评测，通过率 100%，报告落盘
-- [x] 85 个单测全部离线通过
+- [x] MCP：自写 server，客户端动态发现 3 个工具并注册，模型一步内并行调用 2 个
+- [x] MCP：越界路径（`../../.env`）与绝对路径均被拒绝，错误信息能回到模型手里
+- [x] MCP：server 起不来时宿主仍可用（降级而非崩溃）
+- [x] HTTP：`/runs` 同步、`/runs/stream` SSE、`/runs/{id}` 回查、`/health` 全部实测通过
+- [x] SSE 事件序列完整（run_start → llm_call → tool_* → run_end → result → [DONE]）
+- [x] 流式结果落 RunStore，可按 run_id 回查；不存在的 id 返回 404
+- [x] 106 个单测全部离线通过
 
 ## 面试可讲的事实
 
@@ -223,11 +314,18 @@ cd B:\my_project\Infra
 | 参数是怎么定的？ | 扫了 heading_boost = 0/1/2，看改写@1 和漏检排名，选 1，脚本留在仓库里可复现 |
 | 怎么保证不退化？ | 20 条固定用例 + 阈值门禁（`--min-tool-acc`），每次改 prompt/模型/检索都重跑 |
 | 怎么定位线上问题？ | trace 里每一步的 tool / args / latency / token 都有记录 |
+| MCP 会话怎么管？ | 后台任务独占连接（anyio 要求进出同 task）；FastAPI 的 startup/shutdown 是两个 task，用 ExitStack 会崩 |
+| MCP 工具报错怎么办？ | 服务端抛 `ToolError` 才能带出原因；普通异常只会变成 "Error executing tool xxx" |
+| SSE 怎么防用户关了页面还在烧钱？ | 生成器 finally 里 set 取消事件，运行时在下一步前退出；单靠总超时不够 |
+| 多 worker 部署有什么问题？ | RunStore 在进程内、MCP 连接按进程各一份 → 需要外置存储 + 每 worker 独立连接，第一版刻意不做 |
 
 ## 已知限制（诚实清单）
 
 - 检索是**词面**的：同义改写查询 Recall@1 只有 50%，需要稠密向量才能改善
 - 没有 memory 压缩：长对话会顶到 `token_budget`
+- RunStore 在进程内，**多 worker 下 GET 可能查不到另一个 worker 的 run**；也没做鉴权
+- MCP 连接按进程各一份，多 worker 会拉起多个 server 子进程
+- 前端只用于演示流式效果，没有做 UI 工程
 - 评测是**串行**跑的，没有并发，也没有做多次采样取均值（单次结果的方差未评估）
 - 评测只有 1 次采样，答案方差未评估；`expect_contains` 是弱断言（真实项目该加 LLM-as-judge）
 - `network` 类用例依赖第三方接口，可用 `--skip-tag network` 跳过
@@ -236,6 +334,7 @@ cd B:\my_project\Infra
 
 ## 下一步
 
-- **M5（MCP）**：自写 server + client，动态发现工具并 `registry.add_raw()` 注册；坑在 session 生命周期
-- **M6（FastAPI + SSE）**：把 Runtime 的事件流推给前端，最小页面 80 行
+- **M8（可选加分项）**：Plan-and-Execute（先出 todo 再逐步执行，与 ReAct 对比成功率）、
+  反思重试（自评答案是否被检索结果支撑）、沙箱代码执行（`subprocess` 限时限内存禁网）
 - **M4.5（可选）**：`Embedder` 协议 + 稠密向量，用 Recall@k 证明同义改写是否改善
+- **工程化**：RunStore 换 Redis、加鉴权与限流、MCP 连接池

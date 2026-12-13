@@ -58,21 +58,34 @@ def print_result(result: RunResult) -> None:
 
 # ------------------------------------------------------------------ 联网模式
 
-async def run_real(question: str) -> RunResult:
+async def run_real(question: str, with_mcp: bool = False) -> RunResult:
+    registry = build_registry()
+    manager = None
+    if with_mcp:
+        from agent_infra.mcp import MCPManager
+
+        manager = MCPManager()
+        report = await manager.start(registry)
+        print(f"[mcp] 动态发现并注册：{report}")
+
     tracer = TraceWriter("traces")
     runtime = Runtime(
         llm=DeepSeekLLM(max_retries=2),
-        registry=build_registry(),
+        registry=registry,
         cfg=RunConfig(max_steps=8, tool_timeout_s=15.0, token_budget=60_000),
         tracer=tracer,
     )
     print(f"\nQ: {question}")
-    result = await runtime.run(question)
-    print_result(result)
-    trace_path = tracer.path_of(result.run_id)
-    print(f"trace: {trace_path}")
-    tracer.close()
-    return result
+    try:
+        result = await runtime.run(question)
+        print_result(result)
+        trace_path = tracer.path_of(result.run_id)
+        print(f"trace: {trace_path}")
+        return result
+    finally:
+        tracer.close()
+        if manager is not None:
+            await manager.aclose()          # 必须关，否则 server 子进程会残留
 
 
 # ------------------------------------------------------------------ 离线模式
@@ -184,21 +197,23 @@ async def run_offline() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Agent Infra M2+M3 demo")
+    parser = argparse.ArgumentParser(description="Agent Infra demo（M2-M7）")
     parser.add_argument("--offline", action="store_true", help="不联网，用假模型验证停机制")
     parser.add_argument("-q", "--question", help="只跑一个问题")
+    parser.add_argument("--with-mcp", action="store_true",
+                        help="启动 MCP server 子进程并动态接入它的工具")
     args = parser.parse_args(argv)
 
     if args.offline:
         return asyncio.run(run_offline())
 
     if args.question:
-        asyncio.run(run_real(args.question))
+        asyncio.run(run_real(args.question, with_mcp=args.with_mcp))
         return 0
 
     async def all_questions() -> None:
         for q in QUESTIONS:
-            await run_real(q)
+            await run_real(q, with_mcp=args.with_mcp)
 
     asyncio.run(all_questions())
     return 0

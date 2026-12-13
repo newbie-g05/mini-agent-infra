@@ -1,16 +1,17 @@
 <#
 .SYNOPSIS
-    Infra 项目一键运行脚本。
+    mini-agent-infra 一键运行脚本。
 
 .EXAMPLE
     .\run.ps1                 # 联网跑 3 个示例问题
     .\run.ps1 -Offline        # 离线验证四道刹车（不联网、不花钱）
-    .\run.ps1 -Test           # 跑 85 个单测
+    .\run.ps1 -Test           # 跑全部单测（106 个）
     .\run.ps1 -Ask "为什么用 RRF 融合？"
+    .\run.ps1 -Mcp            # 启动 MCP server 子进程并接入它的工具
+    .\run.ps1 -Serve          # 起 FastAPI 服务（含 SSE 与最小前端）
     .\run.ps1 -Ingest         # 重建知识库索引
     .\run.ps1 -Recall         # 检索质量 Recall@k
     .\run.ps1 -Eval           # 跑 20 条评测集并出报表
-    .\run.ps1 -Eval -Limit 3  # 只跑前 3 条（试水省钱）
 #>
 param(
     [switch]$Offline,
@@ -18,8 +19,11 @@ param(
     [switch]$Ingest,
     [switch]$Recall,
     [switch]$Eval,
+    [switch]$Mcp,
+    [switch]$Serve,
     [string]$Ask = "",
     [int]$Limit = 0,
+    [int]$Port = 8000,
     [string[]]$SkipTag = @()
 )
 
@@ -66,8 +70,21 @@ if ($Eval) {
     exit $LASTEXITCODE
 }
 
+if ($Serve) {
+    Write-Host "API 文档: http://127.0.0.1:$Port/docs    前端: http://127.0.0.1:$Port/" -ForegroundColor Cyan
+    & $py -m uvicorn agent_infra.api.app:app --host 127.0.0.1 --port $Port
+    exit $LASTEXITCODE
+}
+
 if ($Ask -ne "") {
-    & $py -m agent_infra.demo -q $Ask
+    $demoArgs = @("-m", "agent_infra.demo", "-q", $Ask)
+    if ($Mcp) { $demoArgs += "--with-mcp" }
+    & $py @demoArgs
+    exit $LASTEXITCODE
+}
+
+if ($Mcp) {
+    & $py -m agent_infra.demo --with-mcp -q "看一下 sandbox 目录里有哪些文件，再告诉我现在几点"
     exit $LASTEXITCODE
 }
 

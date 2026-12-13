@@ -107,6 +107,49 @@ class RunResult:
     latency_ms: int = 0
     error: str | None = None
 
+    def to_dict(self) -> dict:
+        """序列化成可直接 JSON 化的结构（M6 的 HTTP 层用）。"""
+        return {
+            "run_id": self.run_id,
+            "user_input": self.user_input,
+            "final": self.final,
+            "stop_reason": self.stop_reason.value,
+            "steps": [
+                {
+                    "index": s.index,
+                    "content": s.content,
+                    "tool_calls": [
+                        {"id": tc.id, "name": tc.name, "arguments": tc.arguments}
+                        for tc in s.tool_calls
+                    ],
+                    "tool_results": [
+                        {
+                            "call_id": tr.call_id,
+                            "name": tr.name,
+                            "ok": tr.ok,
+                            "output": tr.output,
+                            "latency_ms": tr.latency_ms,
+                            "source": tr.source,
+                        }
+                        for tr in s.tool_results
+                    ],
+                    "usage": {
+                        "prompt_tokens": s.usage.prompt_tokens,
+                        "completion_tokens": s.usage.completion_tokens,
+                    },
+                    "latency_ms": s.latency_ms,
+                }
+                for s in self.steps
+            ],
+            "usage": {
+                "prompt_tokens": self.usage.prompt_tokens,
+                "completion_tokens": self.usage.completion_tokens,
+                "total": self.usage.total,
+            },
+            "latency_ms": self.latency_ms,
+            "error": self.error,
+        }
+
     def summary(self) -> str:
         parts = [
             f"run_id={self.run_id}",

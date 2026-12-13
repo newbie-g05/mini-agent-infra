@@ -1,4 +1,4 @@
-"""Runtime：Agent 主循环 + 四道刹车 + 可观测点。
+"""Runtime：Agent 主循环 + 四道刹车 + 事件流。
 
 这是整个项目里"Infra 味道"最重的一层。它只依赖两个抽象：
 - LLM（能回一句话或一组工具调用）
@@ -11,6 +11,10 @@
 2. run_timeout —— 防单轮卡死（网络挂住、工具假死）
 3. tool_timeout—— 单个工具超时，转成"可见的观察结果"交给模型降级
 4. token_budget—— 防成本失控
+
+事件流（M6）：`run()` 与 `stream()` 共用同一个执行体，事件同时流向
+tracer（落盘 JSONL）和调用方传入的 sink（API 层转成 SSE）。这样
+"落盘日志"和"前端实时状态"永远不会出现两套不一致的逻辑。
 """
 
 from __future__ import annotations
@@ -18,13 +22,15 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from typing import Optional
+from typing import Any, AsyncIterator, Callable, Optional
 
 from .llm import LLM
 from .registry import Registry
 from .trace import NullTracer
 from .types import (ModelReply, RunConfig, RunResult, Step, StopReason,
                     ToolCall, ToolResult, Usage)
+
+EventSink = Optional[Callable[[dict], None]]
 
 DEFAULT_SYSTEM_PROMPT = """你是一个可以使用工具的助手。
 
@@ -33,6 +39,7 @@ DEFAULT_SYSTEM_PROMPT = """你是一个可以使用工具的助手。
 - 需要精确计算或数学函数（开方、三角函数等）：调用 calculate，不要心算。
 - 需要天气：先调用 city2latlon 拿到经纬度，再调用 get_weather。
 - 需要统计文本的字数或词频：调用 word_count。
+- 需要查看沙箱目录里的文件或当前时间：使用 file_list / file_read / system_time（通过 MCP 接入的外部工具）。
 - 闲聊、常识、简单推理等不需要工具的问题：直接回答，不要为了用工具而用工具。
 - 同一条查询不要重复检索；结果不理想时改写关键词重试，最多一次。
 
@@ -61,17 +68,19 @@ class Runtime:
         self,
         user_input: str,
         cancel: Optional[asyncio.Event] = None,
+        sink: EventSink = None,
     ) -> RunResult:
         """跑一轮。永远返回 RunResult，不抛异常（除了 CancelledError）。"""
         result = RunResult(run_id="r_" + uuid.uuid4().hex[:8], user_input=user_input)
         messages = self._initial_messages(user_input)
-        self._emit("run_start", result.run_id, input=user_input, cfg=_cfg_dict(self.cfg))
+        self._emit(sink, "run_start", result.run_id,
+                   input=user_input, cfg=_cfg_dict(self.cfg))
 
         started = time.perf_counter()
         try:
             # Python 3.10 没有 asyncio.timeout，用 wait_for 包住整个循环
             await asyncio.wait_for(
-                self._loop(messages, result, cancel),
+                self._loop(messages, result, cancel, sink),
                 timeout=self.cfg.run_timeout_s,
             )
         except asyncio.TimeoutError:
@@ -79,7 +88,7 @@ class Runtime:
             result.error = f"整轮超时（>{self.cfg.run_timeout_s}s）"
         except asyncio.CancelledError:
             result.stop_reason = StopReason.CANCEL
-            self._emit("run_cancelled", result.run_id)
+            self._emit(sink, "run_cancelled", result.run_id)
             raise
         except Exception as e:                      # 兜底：任何意外都要有 stop_reason
             result.stop_reason = StopReason.ERROR
@@ -87,7 +96,7 @@ class Runtime:
 
         result.latency_ms = int((time.perf_counter() - started) * 1000)
         self._emit(
-            "run_end", result.run_id,
+            sink, "run_end", result.run_id,
             stop_reason=result.stop_reason.value,
             steps=len(result.steps),
             tokens=result.usage.total,
@@ -96,6 +105,46 @@ class Runtime:
         )
         return result
 
+    async def stream(
+        self,
+        user_input: str,
+        cancel: Optional[asyncio.Event] = None,
+    ) -> AsyncIterator[dict]:
+        """边跑边产出事件，最后补一条 `result` 携带完整结果。
+
+        消费方提前退出（例如客户端断开）时，finally 会取消后台任务 ——
+        这就是"断连即停"，避免用户已经关页面、服务端还在烧 token。
+        """
+        queue: asyncio.Queue[dict] = asyncio.Queue()
+        holder: dict[str, RunResult] = {}
+
+        async def _runner() -> None:
+            holder["result"] = await self.run(user_input, cancel=cancel,
+                                             sink=queue.put_nowait)
+
+        task = asyncio.create_task(_runner())
+        try:
+            while True:
+                if task.done() and queue.empty():
+                    break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=0.05)
+                except asyncio.TimeoutError:
+                    continue
+                yield event
+        finally:
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+
+        if "result" in holder:
+            yield {"event": "result", "result": holder["result"].to_dict()}
+        elif task.exception() is not None:
+            raise task.exception()
+
     # ------------------------------------------------------------------ 循环
 
     async def _loop(
@@ -103,6 +152,7 @@ class Runtime:
         messages: list[dict],
         result: RunResult,
         cancel: Optional[asyncio.Event],
+        sink: EventSink,
     ) -> None:
         for index in range(self.cfg.max_steps):
             # 刹车 ①：外部取消（前端断开、用户点停止）
@@ -125,11 +175,12 @@ class Runtime:
                 latency_ms=reply.latency_ms,
             )
             self._emit(
-                "llm_call", result.run_id, step=index,
+                sink, "llm_call", result.run_id, step=index,
                 prompt_tokens=reply.usage.prompt_tokens,
                 completion_tokens=reply.usage.completion_tokens,
                 latency_ms=reply.latency_ms,
                 tool_calls=[tc.name for tc in reply.tool_calls],
+                content=reply.content,
             )
 
             # ---- 没有工具调用 = 最终答案 ----
@@ -144,7 +195,8 @@ class Runtime:
             messages.append(_assistant_message(reply))
 
             # ---- 观察：执行工具（并行），结果按 call_id 回填 ----
-            step.tool_results = await self._run_tools(reply.tool_calls, result.run_id, index)
+            step.tool_results = await self._run_tools(
+                reply.tool_calls, result.run_id, index, sink)
             for tr in step.tool_results:
                 messages.append({
                     "role": "tool",
@@ -170,11 +222,12 @@ class Runtime:
         calls: list[ToolCall],
         run_id: str,
         step_index: int,
+        sink: EventSink,
     ) -> list[ToolResult]:
         """并行执行本步的所有工具调用，每个都带独立超时。"""
 
         async def one(call: ToolCall) -> ToolResult:
-            self._emit("tool_start", run_id, step=step_index,
+            self._emit(sink, "tool_start", run_id, step=step_index,
                        tool=call.name, args=call.arguments)
             try:
                 tr = await asyncio.wait_for(
@@ -189,9 +242,10 @@ class Runtime:
                             f"可以重试、改用其他工具，或直接说明无法获取。"),
                     latency_ms=int(self.cfg.tool_timeout_s * 1000),
                 )
-            self._emit("tool_end", run_id, step=step_index, tool=call.name,
+            self._emit(sink, "tool_end", run_id, step=step_index, tool=call.name,
                        ok=tr.ok, latency_ms=tr.latency_ms,
-                       output_chars=len(tr.output), source=tr.source)
+                       output_chars=len(tr.output), source=tr.source,
+                       output=tr.output)
             return tr
 
         return list(await asyncio.gather(*(one(c) for c in calls)))
@@ -203,11 +257,18 @@ class Runtime:
         messages.append({"role": "user", "content": user_input})
         return messages
 
-    def _emit(self, event: str, run_id: str, **fields) -> None:
+    def _emit(self, sink: EventSink, event: str, run_id: str, **fields: Any) -> None:
+        """一处产出事件，同时喂给 tracer（落盘）和 sink（SSE 推送）。"""
+        record = {"run_id": run_id, "event": event, **fields}
         try:
             self.tracer.emit(run_id, event, **fields)
         except Exception:
             pass          # 观测不能影响主流程
+        if sink is not None:
+            try:
+                sink(record)
+            except Exception:
+                pass
 
 
 def _assistant_message(reply: ModelReply) -> dict:
